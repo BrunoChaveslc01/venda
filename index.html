@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Camisaria Pro Cloud</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background: #f1f5f9; -webkit-tap-highlight-color: transparent; }
+        .tab-active { color: #4f46e5; border-bottom: 3px solid #4f46e5; font-weight: 800; }
+        .card { background: white; border-radius: 20px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); transition: transform 0.2s; }
+        .card:active { transform: scale(0.98); }
+        input, select { font-size: 16px !important; }
+    </style>
+</head>
+<body class="pb-24">
+
+    <!-- Status de Conexão em Tempo Real -->
+    <div id="connection-banner" class="bg-amber-500 text-white text-[10px] font-black py-1 text-center uppercase tracking-widest hidden">
+        Tentando reconectar à nuvem...
+    </div>
+
+    <header class="bg-slate-900 text-white p-6 sticky top-0 z-50 rounded-b-[2rem] shadow-2xl">
+        <div class="max-w-md mx-auto flex justify-between items-center mb-6">
+            <div>
+                <h1 class="text-xl font-black italic tracking-tighter">CAMISARIA <span class="text-indigo-400">PRO</span></h1>
+                <div class="flex items-center gap-1">
+                    <div id="dot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></div>
+                    <p id="status-text" class="text-[8px] text-slate-400 font-bold uppercase tracking-widest">Iniciando...</p>
+                </div>
+            </div>
+            <button onclick="window.location.reload()" class="bg-white/10 p-2 rounded-full text-xs">🔄</button>
+        </div>
+        <nav class="max-w-md mx-auto flex justify-around text-[10px] font-black">
+            <button onclick="setTab('vendas')" id="t-vendas" class="pb-2 tab-active">VENDAS</button>
+            <button onclick="setTab('estoque')" id="t-estoque" class="pb-2 text-slate-500">ESTOQUE</button>
+            <button onclick="setTab('financeiro')" id="t-financeiro" class="pb-2 text-slate-500">CONTAS</button>
+        </nav>
+    </header>
+
+    <main class="max-w-md mx-auto p-4 space-y-6">
+        
+        <!-- ABA VENDAS -->
+        <div id="aba-vendas" class="space-y-4">
+            <div class="bg-indigo-600 p-6 rounded-[2.5rem] text-white shadow-xl">
+                <input type="text" id="v-cliente" placeholder="Nome do Cliente" class="w-full p-4 mb-3 bg-white/10 rounded-2xl border border-white/20 text-sm font-bold text-white placeholder:text-white/40 outline-none">
+                <select id="v-produto" class="w-full p-4 mb-3 bg-white/10 rounded-2xl border border-white/20 text-sm font-bold text-white outline-none">
+                    <option value="" class="text-slate-900">Aguardando conexão...</option>
+                </select>
+                <div class="grid grid-cols-2 gap-2 mb-4">
+                    <input type="date" id="v-data" class="p-3 bg-white/10 rounded-xl border border-white/10 text-xs font-bold text-white">
+                    <input type="date" id="v-acerto" class="p-3 bg-white/10 rounded-xl border border-white/10 text-xs font-bold text-white">
+                </div>
+                <button onclick="registrarVenda()" id="btn-venda" class="w-full bg-white text-indigo-600 py-4 rounded-2xl font-black text-xs uppercase shadow-lg active:bg-indigo-50">Lançar Pedido</button>
+            </div>
+            <div id="lista-vendas" class="space-y-3"></div>
+        </div>
+
+        <!-- ABA ESTOQUE -->
+        <div id="aba-estoque" class="hidden space-y-4">
+            <div class="bg-slate-800 p-6 rounded-[2.5rem] text-white">
+                <input type="text" id="e-nome" placeholder="Produto (Ex: Polo Azul G)" class="w-full p-4 mb-3 bg-white/10 rounded-2xl border border-white/20 text-sm font-bold outline-none">
+                <div class="grid grid-cols-2 gap-2 mb-4">
+                    <input type="number" id="e-qtd" placeholder="Qtd" class="p-4 bg-white/10 rounded-2xl border border-white/20 text-sm font-bold">
+                    <input type="number" id="e-preco" placeholder="Preço" class="p-4 bg-white/10 rounded-2xl border border-white/20 text-sm font-bold">
+                </div>
+                <button onclick="addEstoque()" class="w-full bg-indigo-500 py-4 rounded-2xl font-black text-xs uppercase">Salvar Produto</button>
+            </div>
+            <div id="lista-estoque" class="space-y-3"></div>
+        </div>
+
+        <!-- ABA FINANCEIRO -->
+        <div id="aba-financeiro" class="hidden space-y-4">
+            <div class="grid grid-cols-2 gap-3">
+                <div class="bg-rose-500 p-5 rounded-[2rem] text-white shadow-lg">
+                    <p class="text-[9px] font-black uppercase opacity-70">A Receber</p>
+                    <p id="total-pendente" class="text-xl font-black">R$ 0,00</p>
+                </div>
+                <div class="bg-emerald-500 p-5 rounded-[2rem] text-white shadow-lg">
+                    <p class="text-[9px] font-black uppercase opacity-70">Total Pago</p>
+                    <p id="total-recebido" class="text-xl font-black">R$ 0,00</p>
+                </div>
+            </div>
+            <div id="lista-financeiro" class="space-y-4"></div>
+        </div>
+    </main>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
+        import { getFirestore, collection, addDoc, onSnapshot, doc, updateDoc } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
+
+        // Configuração Inicial
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'camisaria-master-cloud-final';
+
+        let vendas = [], estoque = [], userAuthenticated = false;
+
+        function updateUIStatus(online, msg = "") {
+            const dot = document.getElementById('dot');
+            const text = document.getElementById('status-text');
+            if(online) {
+                dot.className = "w-1.5 h-1.5 rounded-full bg-emerald-500";
+                text.innerText = msg || "Sincronizado";
+            } else {
+                dot.className = "w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse";
+                text.innerText = msg || "Erro de Permissão";
+            }
+        }
+
+        // Fluxo de Autenticação Robusto
+        const initAuth = async () => {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Erro na autenticação:", error);
+                updateUIStatus(false, "Falha no Login");
+            }
+        };
+
+        // Escuta mudanças de estado de autenticação antes de iniciar queries
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                userAuthenticated = true;
+                console.log("Usuário autenticado:", user.uid);
+                startSync();
+            } else {
+                userAuthenticated = false;
+                initAuth();
+            }
+        });
+
+        function startSync() {
+            if (!userAuthenticated) return;
+
+            // Sincronização de Vendas
+            onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'vendas'), 
+                (snap) => {
+                    vendas = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                    renderVendas();
+                    renderFinanceiro();
+                    updateUIStatus(true, "Vendas Atualizadas");
+                }, 
+                (err) => {
+                    console.error("Erro permissão Vendas:", err);
+                    updateUIStatus(false, "Erro de Acesso");
+                }
+            );
+
+            // Sincronização de Estoque
+            onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'estoque'), 
+                (snap) => {
+                    estoque = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                    renderEstoque();
+                    updateSelect();
+                    updateUIStatus(true, "Estoque Sincronizado");
+                }, 
+                (err) => {
+                    console.error("Erro permissão Estoque:", err);
+                }
+            );
+        }
+
+        // Funções de Negócio
+        window.setTab = (aba) => {
+            ['vendas', 'estoque', 'financeiro'].forEach(a => {
+                document.getElementById('aba-'+a).classList.add('hidden');
+                document.getElementById('t-'+a).classList.replace('tab-active', 'text-slate-500');
+            });
+            document.getElementById('aba-'+aba).classList.remove('hidden');
+            document.getElementById('t-'+aba).classList.replace('text-slate-500', 'tab-active');
+        };
+
+        window.addEstoque = async () => {
+            if(!userAuthenticated) return;
+            const nome = document.getElementById('e-nome').value;
+            const qtd = Number(document.getElementById('e-qtd').value);
+            const preco = Number(document.getElementById('e-preco').value);
+            if(!nome || !qtd) return;
+            try {
+                await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'estoque'), { nome, qtd, preco });
+                document.getElementById('e-nome').value = ''; 
+                document.getElementById('e-qtd').value = ''; 
+                document.getElementById('e-preco').value = '';
+            } catch (e) { console.error("Erro ao salvar estoque:", e); }
+        };
+
+        window.registrarVenda = async () => {
+            if(!userAuthenticated) return;
+            const cli = document.getElementById('v-cliente').value;
+            const prodId = document.getElementById('v-produto').value;
+            if(!cli || !prodId) return;
+            
+            const btn = document.getElementById('btn-venda');
+            btn.disabled = true; btn.innerText = "Gravando...";
+
+            const item = estoque.find(e => e.id === prodId);
+            const num = vendas.length > 0 ? (Math.max(...vendas.map(v => Number(v.num) || 1000)) + 1) : 1001;
+            
+            try {
+                await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'vendas'), {
+                    num: num.toString(), cliente: cli, produto: item.nome, total: item.preco,
+                    pendente: item.preco, recebido: 0, data: document.getElementById('v-data').value,
+                    acerto: document.getElementById('v-acerto').value, status: 'pendente', ts: Date.now()
+                });
+                await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'estoque', prodId), { qtd: item.qtd - 1 });
+                document.getElementById('v-cliente').value = '';
+            } catch (e) { console.error("Erro ao registrar venda:", e); }
+            
+            btn.disabled = false; btn.innerText = "Lançar Pedido";
+        };
+
+        window.marcarPago = async (id) => {
+            if(!userAuthenticated) return;
+            const v = vendas.find(x => x.id === id);
+            try {
+                await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'vendas', id), { recebido: v.total, pendente: 0, status: 'pago' });
+            } catch (e) { console.error("Erro ao pagar:", e); }
+        };
+
+        // Renderização
+        function renderVendas() {
+            const list = document.getElementById('lista-vendas'); list.innerHTML = '';
+            [...vendas].sort((a,b) => b.ts - a.ts).forEach(v => {
+                list.innerHTML += `<div class="card p-5 flex justify-between items-center border-l-4 ${v.status==='pago'?'border-emerald-400':'border-indigo-400'}">
+                    <div><h3 class="text-sm font-black text-slate-800">#${v.num} ${v.cliente}</h3><p class="text-[10px] text-slate-400 font-bold">${v.produto}</p></div>
+                    <div class="text-right"><p class="text-sm font-black text-slate-800">R$ ${v.total.toFixed(2)}</p><p class="text-[8px] font-bold text-slate-300 uppercase">${v.data.split('-').reverse().join('/')}</p></div>
+                </div>`;
+            });
+        }
+
+        function renderEstoque() {
+            const list = document.getElementById('lista-estoque'); list.innerHTML = '';
+            [...estoque].sort((a,b) => a.nome.localeCompare(b.nome)).forEach(e => {
+                list.innerHTML += `<div class="card p-5 flex justify-between items-center">
+                    <div><h3 class="text-sm font-black text-slate-800">${e.nome}</h3><p class="text-[10px] font-bold text-indigo-500">R$ ${e.preco.toFixed(2)}</p></div>
+                    <div class="bg-slate-100 px-4 py-2 rounded-xl text-xs font-black text-slate-800">${e.qtd} UN</div>
+                </div>`;
+            });
+        }
+
+        function renderFinanceiro() {
+            const list = document.getElementById('lista-financeiro'); list.innerHTML = '';
+            let p = 0, r = 0;
+            vendas.forEach(v => { 
+                p += v.pendente; r += v.recebido;
+                if(v.status === 'pendente') {
+                    list.innerHTML += `<div class="card p-5 space-y-4 border-l-8 border-rose-400">
+                        <div class="flex justify-between items-start">
+                            <div><h3 class="text-sm font-black text-slate-800">${v.cliente}</h3><p class="text-[10px] font-bold text-rose-500 uppercase">Falta R$ ${v.pendente.toFixed(2)}</p></div>
+                            <div class="text-right"><p class="text-[8px] font-bold text-slate-300 uppercase">Acerto em</p><p class="text-[10px] font-black">${v.acerto.split('-').reverse().join('/')}</p></div>
+                        </div>
+                        <button onclick="marcarPago('${v.id}')" class="w-full bg-emerald-500 text-white py-3 rounded-xl text-[10px] font-black uppercase tracking-widest">Confirmar Recebimento</button>
+                    </div>`;
+                }
+            });
+            document.getElementById('total-pendente').innerText = `R$ ${p.toFixed(2)}`;
+            document.getElementById('total-recebido').innerText = `R$ ${r.toFixed(2)}`;
+        }
+
+        function updateSelect() {
+            const s = document.getElementById('v-produto');
+            if(estoque.length === 0) { s.innerHTML = '<option value="">Sem produtos no estoque</option>'; return; }
+            s.innerHTML = '<option value="">Selecionar Produto...</option>';
+            estoque.filter(e => e.qtd > 0).forEach(e => s.innerHTML += `<option value="${e.id}">${e.nome}</option>`);
+        }
+
+        document.getElementById('v-data').value = document.getElementById('v-acerto').value = new Date().toISOString().split('T')[0];
+    </script>
+</body>
+</html>
